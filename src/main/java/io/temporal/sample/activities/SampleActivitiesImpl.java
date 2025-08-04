@@ -1,5 +1,7 @@
 package io.temporal.sample.activities;
 
+import io.temporal.activity.Activity;
+import io.temporal.activity.ActivityExecutionContext;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.sample.model.SampleResult;
 import io.temporal.spring.boot.ActivityImpl;
@@ -14,21 +16,21 @@ public class SampleActivitiesImpl implements SampleActivities {
     @Override
     public SampleResult one() {
         sleep(1);
-        throwRandomFailure("activity four");
+        throwRandomFailure("activity one");
         return new SampleResult("Activity one done...");
     }
 
     @Override
     public SampleResult two() {
         sleep(1);
-        throwRandomFailure("activity four");
+        throwRandomFailure("activity two");
         return new SampleResult("Activity two done...");
     }
 
     @Override
     public SampleResult three() {
         sleep(1);
-        throwRandomFailure("activity four");
+        throwRandomFailure("activity three");
         return new SampleResult("Activity three done...");
     }
 
@@ -49,6 +51,12 @@ public class SampleActivitiesImpl implements SampleActivities {
         return new SampleResult("Activity four done...");
     }
 
+    @Override
+    public void compensate(String e) {
+        // Compensation is a no-op in this example.
+        System.out.println("Compensation Exception: " + e);
+    }
+
     private void sleep(int seconds) {
         try {
             Thread.sleep(TimeUnit.SECONDS.toMillis(seconds));
@@ -60,9 +68,9 @@ public class SampleActivitiesImpl implements SampleActivities {
     private void throwRandomFailure(String activityName) {
         Random random = new Random();
         double randomValue = random.nextDouble();
-        if (randomValue < 0.10) { // 10% chance of failure
-            throw ApplicationFailure.newNonRetryableFailure("simulated failure from " + activityName,
+        //if (randomValue < 0.95) { // 10% chance of failure
+            throw ApplicationFailure.newFailure("simulated failure from " + activityName,
                     "some error", null);
-        }
+        //}
     }
 }

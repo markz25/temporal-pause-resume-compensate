@@ -65,7 +65,7 @@ public class SampleIntController {
             throw new IllegalArgumentException("Unable to read flow definition");
         }
 
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 1; i++) {
             SampleWorkflow workflow =
                     client.newWorkflowStub(SampleWorkflow.class,
                             WorkflowOptions.newBuilder()

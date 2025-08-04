@@ -5,15 +5,20 @@ import io.temporal.common.SearchAttributeKey;
 import io.temporal.common.interceptors.WorkflowOutboundCallsInterceptor;
 import io.temporal.common.interceptors.WorkflowOutboundCallsInterceptorBase;
 import io.temporal.workflow.CompletablePromise;
+import io.temporal.workflow.Functions;
 import io.temporal.workflow.Workflow;
+import io.temporal.workflow.WorkflowThreadLocal;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 public class PauseResumeWorkflowOutboundCallsInterceptor extends WorkflowOutboundCallsInterceptorBase {
 
     private final SearchAttributeKey<Boolean> PAUSE_SA =
             SearchAttributeKey.forBoolean("pause");
+    private static final WorkflowThreadLocal<String> callbackLocal =
+            WorkflowThreadLocal.withCachedInitial(() -> null);
 
     private enum Action {
         RETRY,
@@ -26,21 +31,25 @@ public class PauseResumeWorkflowOutboundCallsInterceptor extends WorkflowOutboun
         private CompletablePromise<Action> action;
         private Exception lastFailure;
         private int attempt;
+        private final Functions.Proc1<Exception> compensation;
 
-        private ActivityRetryState(ActivityInput<R> input) {
+        private ActivityRetryState(ActivityInput<R> input, Functions.Proc1<Exception> compensation) {
             this.input = input;
+            this.compensation = compensation;
         }
 
         ActivityOutput<R> execute() {
             return executeWithAsyncRetry();
         }
 
+        // Executes activity with retry based on signaled action asynchronously
         private ActivityOutput<R> executeWithAsyncRetry() {
             attempt++;
             lastFailure = null;
             action = null;
             ActivityOutput<R> result =
                     PauseResumeWorkflowOutboundCallsInterceptor.super.executeActivity(input);
+
             result
                     .getResult()
                     .handle(
@@ -56,6 +65,18 @@ public class PauseResumeWorkflowOutboundCallsInterceptor extends WorkflowOutboun
                                 // Asynchronously executes requested action when signal is received.
                                 Workflow.upsertTypedSearchAttributes(
                                         PAUSE_SA.valueUnset(), PAUSE_SA.valueSet(true));
+                                if (compensation != null) {
+                                  // If there is a compensation function, call it with the failure.
+                                  try {
+                                    System.out.println("Applying Compensation ####");
+                                    compensation.apply(failure);
+                                  } catch (RuntimeException e) {
+                                    asyncResult.completeExceptionally(e);
+                                    return null;
+                                  }
+                                } else {
+                                  System.out.println("Compensation IS NULL ####");
+                                }
                                 lastFailure = failure;
                                 action = Workflow.newPromise();
                                 return action.thenApply(
@@ -109,6 +130,9 @@ public class PauseResumeWorkflowOutboundCallsInterceptor extends WorkflowOutboun
 
     private final List<ActivityRetryState<?>> pendingActivities = new ArrayList<>();
 
+    private static final WorkflowThreadLocal<Functions.Proc1<Exception>> compensation =
+          new WorkflowThreadLocal<>();
+
     public PauseResumeWorkflowOutboundCallsInterceptor(WorkflowOutboundCallsInterceptor next) {
         super(next);
         Workflow.registerListener(
@@ -143,8 +167,19 @@ public class PauseResumeWorkflowOutboundCallsInterceptor extends WorkflowOutboun
 
     @Override
     public <R> ActivityOutput<R> executeActivity(ActivityInput<R> input) {
-        ActivityRetryState<R> retryState = new ActivityRetryState<R>(input);
-        pendingActivities.add(retryState);
-        return retryState.execute();
+      var c = compensation.get();
+      ActivityRetryState<R> retryState = new ActivityRetryState<R>(input, c);
+      pendingActivities.add(retryState);
+      return retryState.execute();
+    }
+
+    static void setCompensation(Functions.Proc1<Exception> c) {
+      System.out.println("Setting compensation");
+      compensation.set(c);
+    }
+
+    static void cleanCompensation() {
+      System.out.println("Cleanup compensation");
+      compensation.set(null);
     }
 }

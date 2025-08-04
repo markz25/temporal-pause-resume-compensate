@@ -9,4 +9,5 @@ public interface SampleActivities {
     SampleResult two();
     SampleResult three();
     SampleResult four();
+    void compensate(String e);
 }

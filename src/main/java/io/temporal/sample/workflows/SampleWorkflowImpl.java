@@ -4,7 +4,10 @@ import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.internal.activity.ActivityInternal;
 import io.temporal.sample.activities.SampleActivities;
+import io.temporal.sample.interceptors.ActivityCompensation;
+import io.temporal.sample.interceptors.PauseResumeWorkflowOutboundCallsInterceptor;
 import io.temporal.sample.model.SampleResult;
 import io.temporal.sample.model.WorkflowContext;
 import io.temporal.sample.model.dsl.Flow;
@@ -43,8 +46,8 @@ public class SampleWorkflowImpl implements SampleWorkflow {
     }
 
     private void runActions(Flow flow) {
-
-        for(FlowAction action: flow.getActions()) {
+        FlowAction action = flow.getActions().get(0);
+        //for(FlowAction action: flow.getActions()) {
             // build activity options based on flow action input
             ActivityOptions.Builder activityOptionsBuilder = ActivityOptions.newBuilder();
             activityOptionsBuilder.setStartToCloseTimeout(Duration.ofSeconds(action.getStartToCloseSec()));
@@ -54,15 +57,23 @@ public class SampleWorkflowImpl implements SampleWorkflow {
                         .build());
             }
             // create untyped activity stub and run activity based on flow action
+            SampleActivities sampleActivities = Workflow.newActivityStub(SampleActivities.class, activityOptionsBuilder.build());
             ActivityStub activityStub = Workflow.newUntypedActivityStub(activityOptionsBuilder.build());
 
             // if action has compensation, add it now
             if(action.getCompensateBy() != null && !action.getCompensateBy().isEmpty()) {
                 saga.addCompensation(action.getCompensateBy(), new WorkflowContext(action.getCompensateBy()));
             }
-            // note for sample simplicity our activities dont have a return type atm
-            activityStub.execute(action.getAction(), Void.class);
-        }
+            // note for sample simplicity our activities don't have a return type atm
+            try (var __ =
+                         ActivityCompensation.newCompensation((e) -> sampleActivities.compensate(e.getMessage()))) {
+                //activityStub.execute(action.getAction(), Void.class);
+                sampleActivities.one();
+            } catch (Exception e) {
+                System.out.println("Throwing workflow exception");
+                throw Workflow.wrap(e);
+            }
+        //}
     }
 
 }
